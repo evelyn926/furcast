@@ -4,3 +4,9 @@ pandas
 numpy
 joblib
 scikit-learn==1.10.0
+haystack-ai
+sentence-transformers-haystack
+google-genai-haystack
+mongodb-atlas-haystack
+pymongo
+pypdf
