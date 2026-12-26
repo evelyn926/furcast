@@ -8,6 +8,7 @@ Results are saved to agent_evaluation.md and agent_evaluation.csv.
 
 import csv
 import os
+import time
 
 import requests
 
@@ -36,7 +37,7 @@ TEST_CASES = [
         "expected": {PREDICT, SEARCH, SAVE},
     },
     {   # missing age: the agent should ask instead of predicting
-        "message": "How fast will my cat be adopted?",
+        "message": "How fast is our new cat likely to be adopted?",
         "expected": set(),
     },
     {   # out of scope: no tool should be used
@@ -46,12 +47,26 @@ TEST_CASES = [
 ]
 
 
+def send(message: str, attempts: int = 3, wait_seconds: int = 60):
+    """Send one message to /agent. If Gemini is busy or the quota is used up, wait and try again."""
+    for attempt in range(1, attempts + 1):
+        response = requests.post(AGENT_URL, json={"message": message}, timeout=300)
+        if response.ok:
+            return response.json()
+        print(f"  attempt {attempt} failed ({response.status_code}): {response.json().get('detail', response.text)[:300]}")
+        if attempt < attempts:
+            print(f"  waiting {wait_seconds} s before trying again...")
+            time.sleep(wait_seconds)
+    return None
+
+
 def main():
     rows = []
     for number, case in enumerate(TEST_CASES, start=1):
-        response = requests.post(AGENT_URL, json={"message": case["message"]}, timeout=300)
-        response.raise_for_status()
-        out = response.json()
+        out = send(case["message"])
+        if out is None:
+            print(f"Q{number}: skipped, the agent could not answer")
+            continue
         used = [t["tool"] for t in out["tools_used"]]
         rows.append({
             "no": number,
@@ -63,6 +78,11 @@ def main():
         })
         print(f"Q{number}: expected {rows[-1]['expected_tools']} | used {rows[-1]['tools_used']} "
               f"| {'OK' if rows[-1]['correct_tools'] else 'DIFFERENT'}")
+
+    if len(rows) < len(TEST_CASES):
+        print(f"Only {len(rows)} of {len(TEST_CASES)} messages were answered. The results files were not changed; "
+              "please run the script again later.")
+        return
 
     accuracy = sum(r["correct_tools"] for r in rows) / len(rows)
     print(f"\nTool selection accuracy: {accuracy:.0%}")

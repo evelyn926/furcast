@@ -1,4 +1,6 @@
 """Request and response formats for the FurCast API."""
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -68,14 +70,20 @@ class AskOutput(BaseModel):
 
 
 # ------------------------------------------------------------------ agent (Task 2d)
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
 class AgentInput(BaseModel):
     """A message from shelter staff to the FurCast agent."""
     message: str = Field(..., min_length=3, description="Describe a pet and/or ask a question, in plain language")
+    history: list[ChatTurn] = Field([], description="Earlier messages of this conversation, oldest first (optional)")
 
     model_config = {"json_schema_extra": {"examples": [{
-        "message": "A 3-month-old female mixed-breed puppy, black and white, vaccinated and dewormed, "
-                   "2 photos, free adoption, in Selangor. How fast will she be adopted, how can we help her "
-                   "get adopted faster? Please save this assessment."
+        "message": "We have a 3-month-old female mixed-breed puppy named Bella, black and white, vaccinated and "
+                   "dewormed, 2 photos, free adoption, in Selangor. How fast is she likely to be adopted, and how "
+                   "can we help her get adopted faster? Please save this assessment."
     }]}}
 
 

@@ -14,6 +14,7 @@ Saved assessments:
 
 import json
 import os
+import re
 from datetime import datetime, timezone
 from typing import Annotated, Literal
 
@@ -74,12 +75,15 @@ class AssessmentStore:
         self.memory.append(record)
         return record["_id"]
 
-    def latest(self, limit: int = 20) -> list[dict]:
-        """Most recent assessments first."""
+    def latest(self, limit: int = 20, search: str = "") -> list[dict]:
+        """Most recent assessments first. If search is given, only those that contain it (any case)."""
+        fields = ["created_at", "pet_name", "breed", "pet_summary", "pet_details", "prediction_label", "advice"]
         if self.collection is not None:
-            records = list(self.collection.find().sort("created_at", -1).limit(limit))
+            query = {"$or": [{f: {"$regex": re.escape(search), "$options": "i"}} for f in fields]} if search else {}
+            records = list(self.collection.find(query).sort("created_at", -1).limit(limit))
         else:
-            records = list(reversed(self.memory))[:limit]
+            records = [r for r in reversed(self.memory)
+                       if not search or any(search.lower() in str(r.get(f, "")).lower() for f in fields)][:limit]
         return [{**r, "_id": str(r["_id"])} for r in records]
 
 
@@ -95,7 +99,10 @@ Use your tools:
   or ways to help a pet get adopted. Base your advice only on the passages it returns, and cite them
   in the form (Source: <source>, p. <page>).
 - save_assessment: only when the user asks you to save or record the assessment, after you have the
-  prediction and the advice.
+  prediction and the advice. Include all the pet details you used for the prediction.
+
+If the conversation starts with a previously saved assessment, reuse its pet details and apply only the
+changes the user mentions (for example more photos or a lower fee). If its details were not saved, ask for them.
 
 Adoption speed classes: 0 = same day, 1 = within 1 week, 2 = within 1 month, 3 = within 3 months,
 4 = not adopted after 100 days.
@@ -157,14 +164,20 @@ def create_agent(knowledge_base, store: AssessmentStore) -> Agent:
     @tool
     def save_assessment(
         pet_summary: Annotated[str, "Short description of the pet, e.g. '3-month-old female mixed-breed puppy'"],
+        pet_details: Annotated[str, "All the details used for the prediction, e.g. 'dog, 3 months, female, "
+                                    "Mixed Breed, black and white, medium size, short fur, vaccinated: yes, "
+                                    "dewormed: yes, sterilized: not sure, healthy, 1 pet, fee RM0, Selangor, "
+                                    "2 photos, 0 videos'"],
         adoption_speed: Annotated[int, "Predicted adoption speed class, 0 to 4"],
         prediction_label: Annotated[str, "Meaning of the predicted class, as returned by the prediction tool"],
         advice: Annotated[str, "The advice given to the shelter, with its sources"],
+        pet_name: Annotated[str, "Name of the pet, empty if it has none"] = "",
+        breed: Annotated[str, "Breed of the pet"] = "",
     ) -> str:
-        """Save an assessment of a pet (prediction and advice) to the shelter's records."""
+        """Save an assessment of a pet (its details, prediction and advice) to the shelter's records."""
         assessment_id = store.save({
-            "pet_summary": pet_summary, "adoption_speed": adoption_speed,
-            "prediction_label": prediction_label, "advice": advice,
+            "pet_name": pet_name, "breed": breed, "pet_summary": pet_summary, "pet_details": pet_details,
+            "adoption_speed": adoption_speed, "prediction_label": prediction_label, "advice": advice,
         })
         return f"Assessment saved with id {assessment_id}."
 
@@ -178,10 +191,15 @@ def create_agent(knowledge_base, store: AssessmentStore) -> Agent:
     return agent
 
 
-def run_agent(agent: Agent, message: str) -> dict:
-    """Send one message to the agent. Returns its reply and the tools it called, in order."""
-    result = agent.run(messages=[ChatMessage.from_user(message)])
-    tools_used = [
+def run_agent(agent: Agent, message: str, history: list[dict] | None = None) -> dict:
+    """Send one message to the agent, with the earlier turns of the conversation if any.
+
+    Returns its reply and the tools it called for this message, in order.
+    """
+    earlier = [ChatMessage.from_user(t["content"]) if t["role"] == "user" else ChatMessage.from_assistant(t["content"])
+               for t in (history or [])]
+    result = agent.run(messages=earlier + [ChatMessage.from_user(message)])
+    tools_used = [   # the earlier turns are plain text, so only this message's tool calls are found
         {"tool": call.tool_name, "arguments": call.arguments}
         for msg in result["messages"]
         for call in (msg.tool_calls or [])
@@ -196,8 +214,8 @@ if __name__ == "__main__":
 
     agent = create_agent(KnowledgeBase(), AssessmentStore())
     text = " ".join(sys.argv[1:]) or (
-        "A 3-month-old female mixed-breed puppy, black and white, vaccinated and dewormed, "
-        "2 photos, free adoption, in Selangor. How fast will she be adopted and how can we help?")
+        "We have a 3-month-old female mixed-breed puppy named Bella, black and white, vaccinated and dewormed, "
+        "2 photos, free adoption, in Selangor. How fast is she likely to be adopted and how can we help her?")
     out = run_agent(agent, text)
     print("Tools used:", [t["tool"] for t in out["tools_used"]])
     print("\nReply:\n" + out["reply"])

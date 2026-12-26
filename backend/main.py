@@ -51,12 +51,12 @@ def ask(body: AskInput):
 def run_furcast_agent(body: AgentInput):
     """Send a message to the FurCast agent. It decides whether to predict, search the documents or save an assessment."""
     try:
-        return run_agent(agent, body.message)
+        return run_agent(agent, body.message, [turn.model_dump() for turn in body.history])
     except Exception as error:   # e.g. missing GOOGLE_API_KEY or all Gemini models busy
         raise HTTPException(status_code=503, detail=f"The agent could not answer: {error}")
 
 
 @app.get("/history")
-def history(limit: int = 20):
-    """List the most recent assessments saved by the agent."""
-    return assessments.latest(limit)
+def history(limit: int = 20, search: str = ""):
+    """List the most recent assessments saved by the agent. Optionally only those containing a keyword."""
+    return assessments.latest(limit, search)
