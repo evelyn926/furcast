@@ -13,6 +13,7 @@ Saved assessments:
 """
 
 import json
+import logging
 import os
 import re
 from datetime import datetime, timezone
@@ -28,7 +29,9 @@ from rag import MONGO_DB, create_llm, using_mongodb
 # Address of the /predict endpoint. In Docker Compose this is set to the backend container's address.
 PREDICT_API_URL = os.getenv("PREDICT_API_URL", "http://127.0.0.1:8000/predict")
 ASSESSMENT_COLLECTION = "assessments"
+REQUEST_COLLECTION = "requests"      # log of every request to /predict, /ask and /agent
 MAX_AGENT_STEPS = 8   # stop the agent if it keeps calling tools without answering
+logger = logging.getLogger("uvicorn.error")   # messages appear in the uvicorn / docker logs
 
 # ------------------------------------------------------------------ codes used by the model
 # Readable words that Gemini can fill in, translated to the PetFinder.my codes used by /predict
@@ -51,21 +54,29 @@ STATES = {
     "Pulau Pinang": 41327, "Sabah": 41345, "Sarawak": 41342, "Selangor": 41326, "Terengganu": 41361,
 }
 
+# Choices Gemini can pick from (written out in full, so that the editor can check the types)
 Color = Literal["black", "brown", "golden", "yellow", "cream", "gray", "white"]
 Answer = Literal["yes", "no", "not sure"]
+BreedName = Literal["Mixed Breed", "Domestic Short Hair", "Domestic Medium Hair", "Tabby", "Domestic Long Hair",
+                    "Siamese", "Persian", "Labrador Retriever", "Shih Tzu", "Poodle", "Other"]
+StateName = Literal["Johor", "Kedah", "Kelantan", "Kuala Lumpur", "Labuan", "Melaka", "Negeri Sembilan", "Pahang",
+                    "Perak", "Perlis", "Pulau Pinang", "Sabah", "Sarawak", "Selangor", "Terengganu"]
 
 
 # ------------------------------------------------------------------ assessment storage
 class AssessmentStore:
-    """Saves assessments to MongoDB, or to a list in memory when MongoDB is not configured."""
+    """Saves records to a MongoDB collection, or to a list in memory when MongoDB is not configured.
 
-    def __init__(self):
+    Used for the saved assessments ("assessments") and for the request log ("requests").
+    """
+
+    def __init__(self, collection_name: str = ASSESSMENT_COLLECTION):
         self.collection = None
         self.memory: list[dict] = []
         if using_mongodb():
             from pymongo import MongoClient
             client = MongoClient(os.environ["MONGO_CONNECTION_STRING"])
-            self.collection = client[MONGO_DB][ASSESSMENT_COLLECTION]
+            self.collection = client[MONGO_DB][collection_name]
 
     def save(self, record: dict) -> str:
         record = {**record, "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
@@ -118,7 +129,7 @@ def create_agent(knowledge_base, store: AssessmentStore) -> Agent:
         pet_type: Annotated[Literal["dog", "cat"], "Dog or cat"],
         age_months: Annotated[int, "Age in months (a 2-year-old pet is 24)"],
         gender: Annotated[Literal["male", "female", "mixed group"], "Gender; 'mixed group' for a litter of both"] = "male",
-        breed: Annotated[Literal[tuple(BREEDS)], "Breed; use 'Other' for any breed not in the list"] = "Mixed Breed",
+        breed: Annotated[BreedName, "Breed; use 'Other' for any breed not in the list"] = "Mixed Breed",
         main_color: Annotated[Color, "Main colour"] = "black",
         second_color: Annotated[Literal[Color, "none"], "Second colour, 'none' if it has only one colour"] = "none",
         maturity_size: Annotated[Literal["small", "medium", "large", "extra large"], "Size when fully grown"] = "medium",
@@ -129,7 +140,7 @@ def create_agent(knowledge_base, store: AssessmentStore) -> Agent:
         health: Annotated[Literal["healthy", "minor injury", "serious injury"], "Health condition"] = "healthy",
         quantity: Annotated[int, "Number of pets in the listing"] = 1,
         fee_rm: Annotated[float, "Adoption fee in RM, 0 if free"] = 0,
-        state: Annotated[Literal[tuple(STATES)], "Malaysian state of the shelter"] = "Selangor",
+        state: Annotated[StateName, "Malaysian state of the shelter"] = "Selangor",
         photo_count: Annotated[int, "Number of photos in the listing"] = 0,
         video_count: Annotated[int, "Number of videos in the listing"] = 0,
         name: Annotated[str, "Name of the pet, empty if it has none"] = "",
@@ -137,6 +148,7 @@ def create_agent(knowledge_base, store: AssessmentStore) -> Agent:
     ) -> str:
         """Predict how quickly a pet will be adopted (class 0 = same day to 4 = not adopted after 100 days)
         by calling the FurCast prediction API."""
+        logger.info("[agent] tool predict_adoption_speed: %s, %s months, %s", pet_type, age_months, breed)
         pet = {
             "Type": PET_TYPES[pet_type], "Name": name, "Age": age_months,
             "Breed1": BREEDS.get(breed, 0), "Breed2": 0, "Gender": GENDERS[gender],
@@ -156,6 +168,7 @@ def create_agent(knowledge_base, store: AssessmentStore) -> Agent:
     ) -> str:
         """Search the shelter knowledge base (animal care guidelines, adoption marketing guides,
         SPCA Selangor adoption rules and the Animal Welfare Act 2015) and return the most relevant passages."""
+        logger.info("[agent] tool search_knowledge_base: %r", query)
         passages = knowledge_base.search(query)
         if not passages:
             return "No relevant passages found."
@@ -175,6 +188,7 @@ def create_agent(knowledge_base, store: AssessmentStore) -> Agent:
         breed: Annotated[str, "Breed of the pet"] = "",
     ) -> str:
         """Save an assessment of a pet (its details, prediction and advice) to the shelter's records."""
+        logger.info("[agent] tool save_assessment: %s (class %s)", pet_name or pet_summary, adoption_speed)
         assessment_id = store.save({
             "pet_name": pet_name, "breed": breed, "pet_summary": pet_summary, "pet_details": pet_details,
             "adoption_speed": adoption_speed, "prediction_label": prediction_label, "advice": advice,

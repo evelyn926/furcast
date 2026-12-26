@@ -13,6 +13,7 @@ services:
     image: mongodb/mongodb-atlas-local
     volumes:
       - mongo-data:/data/db               # keep the data when the container is removed
+      - mongo-config:/data/configdb       # keep MongoDB's security key with the data
     healthcheck:                          # "healthy" once MongoDB answers
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
       interval: 10s
@@ -42,3 +43,4 @@ services:
 
 volumes:
   mongo-data:
+  mongo-config:
