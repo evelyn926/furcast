@@ -1,0 +1,44 @@
+# Starts FurCast with the images from Docker Hub.
+#
+# To run it on any computer with Docker:
+#   1. Save this file as compose.yaml in a folder.
+#   2. In the same folder, create a file named .env with your own Gemini API key:
+#        GOOGLE_API_KEY=your-gemini-api-key-here
+#   3. Run:  docker compose up -d
+#   4. Open http://localhost:8501 (page) or http://localhost:8000/docs (API).
+#      The first start takes a few minutes while the knowledge base is built.
+
+services:
+  mongo:                                  # MongoDB with vector search
+    image: mongodb/mongodb-atlas-local
+    volumes:
+      - mongo-data:/data/db               # keep the data when the container is removed
+    healthcheck:                          # "healthy" once MongoDB answers
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 20s
+
+  backend:                                # FastAPI: /predict, /ask, /agent, /history
+    image: evelyn926/furcast-api:1.0
+    environment:
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY}  # each user's own key, read from .env
+      - MONGO_CONNECTION_STRING=mongodb://mongo:27017/?directConnection=true   # "mongo" is the service name
+    ports:
+      - "8000:8000"                       # computer port : container port
+    depends_on:
+      mongo:
+        condition: service_healthy        # wait until MongoDB is ready
+
+  frontend:                               # Streamlit page
+    image: evelyn926/furcast-page:1.0
+    environment:
+      - API_URL=http://backend:8000       # "backend" is the service name
+    ports:
+      - "8501:8501"
+    depends_on:
+      - backend
+
+volumes:
+  mongo-data:
