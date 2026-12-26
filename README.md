@@ -2,14 +2,12 @@
 
 FurCast helps animal shelter staff find the pets that are at risk of waiting a long time for a home, and suggests what to do about it. It combines a machine-learning model that predicts **how quickly a pet will be adopted**, a **retrieval-augmented generation (RAG)** assistant that answers questions from animal-welfare and adoption guidelines, and an **AI agent** that uses both and keeps a searchable record of assessed pets.
 
-The project was built for the SWE402 Data Mining coursework at Xiamen University Malaysia.
-
 **Features**
 
 - **Predict adoption speed** for a pet from its listing details (age, breed, fee, photos and more), from class 0 (adopted on the same day) to class 4 (not adopted after 100 days), with the probability of each class.
 - **Ask the knowledge base** about pet care, vaccination, adoption rules and Malaysian animal-welfare law. Answers cite the document and page they come from.
 - **Chat with the FurCast Assistant**, an agent that decides by itself whether to predict, search the documents or save an assessment.
-- **Keep records**: saved assessments can be searched by name, breed, date or keyword, and continued later to predict again after the shelter makes changes.
+- **Keep records**: saved assessments can be searched by name, breed, date or keyword, and continued later to predict again after the shelter makes changes. Every request, with its prediction or answer, is also logged in MongoDB.
 - **One-command deployment** with Docker Compose, using public images on Docker Hub.
 
 ## Architecture
@@ -56,7 +54,7 @@ You only need [Docker Desktop](https://www.docker.com/products/docker-desktop) a
 > [!IMPORTANT]
 > Never commit `.env` or put your API key in an image. The key is passed to the backend container only when it starts.
 
-To stop the application, run `docker compose down`. Saved assessments are kept in the `mongo-data` volume; `docker compose down -v` deletes them.
+To stop the application, run `docker compose down`. The database (saved assessments, request log and knowledge base) is kept in the `mongo-data` and `mongo-config` volumes, so it is still there the next time you start; `docker compose down -v` deletes it.
 
 ## Using the application
 
@@ -67,7 +65,9 @@ To stop the application, run `docker compose down`. Saved assessments are kept i
 | **Sidebar** | Search saved assessments, open one, and continue it in the Assistant | `GET /history` |
 | **Developer view** (sidebar switch) | Shows which tools the agent used for each reply | |
 
-The backend also provides `POST /ask`, which answers a question with the RAG pipeline only, and `GET /health`, which reports whether the model and the knowledge base are loaded.
+The backend also provides `POST /ask`, which answers a question with the RAG pipeline only, `GET /requests`, which lists the logged requests with their results, and `GET /health`, which reports whether the model and the knowledge base are loaded.
+
+MongoDB holds three collections in the `furcast` database: `knowledge_base` (the 619 embedded passages), `assessments` (records saved by the agent) and `requests` (every request to `/predict`, `/ask` and `/agent`, with the prediction or response). The backend log (`docker compose logs -f backend`) shows each agent step as it happens.
 
 ## How it works
 
@@ -163,10 +163,10 @@ The backend image is built from the project folder so that it can include `docs/
 ```
 furcast/
 ├── backend/
-│   ├── main.py              FastAPI app: /health, /predict, /ask, /agent, /history
+│   ├── main.py              FastAPI app: /health, /predict, /ask, /agent, /history, /requests
 │   ├── predictor.py         loads the model and prepares a pet's features
 │   ├── rag.py               RAG pipeline and knowledge base
-│   ├── agent.py             agent, tools and assessment storage
+│   ├── agent.py             agent, tools, assessment storage and request log
 │   ├── schemas.py           request and response formats
 │   ├── evaluate_rag.py      RAG evaluation
 │   ├── evaluate_agent.py    agent evaluation
