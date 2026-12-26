@@ -210,6 +210,15 @@ def create_llm():
     ])
 
 
+def build_search_pipeline(document_store) -> Pipeline:
+    """Step 5 only: find the passages most similar to a query, without calling Gemini (used by the agent)."""
+    search = Pipeline()
+    search.add_component("text_embedder", SentenceTransformersTextEmbedder(model=EMBEDDING_MODEL, progress_bar=False))
+    search.add_component("retriever", create_retriever(document_store))
+    search.connect("text_embedder.embedding", "retriever.query_embedding")
+    return search
+
+
 def build_rag_pipeline(document_store) -> Pipeline:
     template = [ChatMessage.from_system(SYSTEM_PROMPT), ChatMessage.from_user(USER_TEMPLATE)]
     rag = Pipeline()
@@ -230,6 +239,7 @@ class KnowledgeBase:
         self.document_store = create_document_store()
         self.chunk_count = index_documents(self.document_store)
         self.pipeline = build_rag_pipeline(self.document_store)
+        self.search_pipeline = build_search_pipeline(self.document_store)
 
     def ask(self, question: str) -> dict:
         result = self.pipeline.run(
@@ -250,6 +260,12 @@ class KnowledgeBase:
                 for d in documents
             ],
         }
+
+    def search(self, query: str) -> list[dict]:
+        """Return the passages most similar to the query, without generating an answer (used by the agent)."""
+        documents = self.search_pipeline.run({"text_embedder": {"text": query}})["retriever"]["documents"]
+        return [{"source": d.meta.get("source"), "page": d.meta.get("page"), "content": d.content}
+                for d in documents]
 
 
 if __name__ == "__main__":

@@ -6,20 +6,23 @@ Then open http://127.0.0.1:8000/docs
 """
 from fastapi import FastAPI, HTTPException
 
+from agent import AssessmentStore, create_agent, run_agent
 from predictor import load_bundle, predict_pet
 from rag import KnowledgeBase
-from schemas import AskInput, AskOutput, PetInput, PredictionOutput
+from schemas import AgentInput, AgentOutput, AskInput, AskOutput, PetInput, PredictionOutput
 
 app = FastAPI(
     title="FurCast API",
     description="AI Adoption Advisor for Animal Shelters: predicts how quickly a pet is likely to be adopted "
-                "and answers questions from animal-welfare and adoption documents.",
-    version="1.1",
+                "answers questions from animal-welfare and adoption documents, and runs an agent that combines both.",
+    version="1.2",
 )
 
 # Load the trained model and the knowledge base once, when the server starts
 bundle = load_bundle()
 knowledge_base = KnowledgeBase()
+assessments = AssessmentStore()
+agent = create_agent(knowledge_base, assessments)
 
 
 @app.get("/health")
@@ -42,3 +45,18 @@ def ask(body: AskInput):
         return knowledge_base.ask(body.question)
     except Exception as error:   # e.g. missing GOOGLE_API_KEY or all Gemini models busy
         raise HTTPException(status_code=503, detail=f"The answer could not be generated: {error}")
+
+
+@app.post("/agent", response_model=AgentOutput)
+def run_furcast_agent(body: AgentInput):
+    """Send a message to the FurCast agent. It decides whether to predict, search the documents or save an assessment."""
+    try:
+        return run_agent(agent, body.message)
+    except Exception as error:   # e.g. missing GOOGLE_API_KEY or all Gemini models busy
+        raise HTTPException(status_code=503, detail=f"The agent could not answer: {error}")
+
+
+@app.get("/history")
+def history(limit: int = 20):
+    """List the most recent assessments saved by the agent."""
+    return assessments.latest(limit)

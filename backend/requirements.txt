@@ -10,3 +10,4 @@ google-genai-haystack
 mongodb-atlas-haystack
 pymongo
 pypdf
+requests
