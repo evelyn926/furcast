@@ -12,20 +12,7 @@ FurCast helps animal shelter staff find the pets that are at risk of waiting a l
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    user([Shelter staff]) --> page["Streamlit page<br/>port 8501"]
-    page -->|"/predict, /agent, /history"| api["FastAPI backend<br/>port 8000"]
-    api --> model["Random Forest model<br/>(scikit-learn)"]
-    api --> rag["RAG pipeline<br/>(Haystack + all-MiniLM-L6-v2)"]
-    api --> agent["Haystack Agent<br/>(Gemini)"]
-    agent -->|"prediction tool (HTTP)"| api
-    agent -->|"retrieval tool"| rag
-    agent -->|"action tool"| mongo
-    rag <--> mongo[("MongoDB<br/>vector search")]
-    rag --> gemini["Google Gemini"]
-    agent --> gemini
-```
+![FurCast system architecture](images/architecture.png)
 
 Each component runs in its own container: `mongo` (MongoDB Atlas Local with vector search), `backend` (FastAPI, model, RAG and agent) and `frontend` (Streamlit).
 
