@@ -20,6 +20,8 @@ Each component runs in its own container: `mongo` (MongoDB Atlas Local with vect
 
 You only need [Docker Desktop](https://www.docker.com/products/docker-desktop) and a [Gemini API key](https://aistudio.google.com/apikey). The images are downloaded from Docker Hub: [`evelyn926/furcast-api`](https://hub.docker.com/r/evelyn926/furcast-api) and [`evelyn926/furcast-page`](https://hub.docker.com/r/evelyn926/furcast-page).
 
+**Before you start:** open Docker Desktop and wait until it shows **Engine running**.
+
 1. Save [`compose.yaml`](compose.yaml) in an empty folder.
 2. In the same folder, create a file named `.env` with your own key (see [`.env.example`](.env.example)):
 
